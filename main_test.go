@@ -112,7 +112,7 @@ func TestRunUsageErrors(t *testing.T) {
 		{"한국.kr"},
 		{strings.Repeat("a", 64) + ".com"},
 		{"github.com", "naver.com"},
-		{"--json"},
+		{"--xml"},
 		{"-v"},
 		{"--verbose", "--unknown"},
 	}
@@ -133,7 +133,7 @@ func TestRunUsageErrors(t *testing.T) {
 
 func TestRunHelp(t *testing.T) {
 	// 도움말은 잘못된 인자보다 우선한다.
-	for _, args := range [][]string{{"--help"}, {"-h"}, {"https://bad", "--help"}, {"--json", "-h"}} {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"https://bad", "--help"}, {"--xml", "-h"}} {
 		p := &countingProbe{}
 		code, out, errOut := runWith(p.probe, args...)
 		if code != exitOK || len(p.calls) != 0 || errOut != "" {

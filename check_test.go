@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -203,7 +204,9 @@ func TestHTTPSProbeHonorsCancel(t *testing.T) {
 
 func TestHTTPSProbeTLSError(t *testing.T) {
 	// 로컬 TLS 서버의 자체 서명 인증서는 신뢰되지 않으므로 TLS 오류가 나야 한다.
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // 예상된 핸드셰이크 실패 로그를 숨긴다
+	srv.StartTLS()
 	defer srv.Close()
 
 	client := newClient(&http.Transport{}) // 환경 프록시를 쓰지 않는 빈 Transport

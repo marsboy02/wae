@@ -52,7 +52,12 @@ func run(args []string, stdout, stderr io.Writer, probe Probe) int {
 	results := checkAll(ctx, buildPlan(opts.target), probe, requestTimeout)
 	d := diagnose(results)
 
-	if err := render(stdout, d, opts.verbose); err != nil {
+	if opts.json {
+		err = renderJSON(stdout, d)
+	} else {
+		err = render(stdout, d, opts.verbose)
+	}
+	if err != nil {
 		fmt.Fprintln(stderr, "wae: 결과를 출력하지 못했어요.")
 		return exitUsage
 	}
@@ -63,6 +68,7 @@ func run(args []string, stdout, stderr io.Writer, probe Probe) int {
 type options struct {
 	help    bool
 	verbose bool
+	json    bool   // 사람용 문장 대신 JSON 한 건을 출력한다
 	target  string // 정규화된 대상 도메인. 없으면 빈 문자열
 }
 
@@ -81,6 +87,8 @@ func parseArgs(args []string) (options, error) {
 		switch {
 		case a == "--verbose":
 			opts.verbose = true // 반복해도 한 번으로 취급한다
+		case a == "--json":
+			opts.json = true
 		case strings.HasPrefix(a, "-"):
 			return options{}, fmt.Errorf("지원하지 않는 옵션이에요: %s", a)
 		default:
@@ -181,6 +189,7 @@ const helpText = `wae — 왜 안 되지?
   wae                  기준 사이트 4곳을 검사해요
   wae github.com       기준 사이트와 대상 도메인을 비교해요
   wae --verbose [도메인] 호스트별 결과와 소요 시간을 함께 보여 줘요
+  wae --json [도메인]  결과를 JSON 한 건으로 출력해요 (--verbose는 무시)
   wae --help           이 도움말을 보여 줘요 (네트워크 요청 없음)
 
 요청 대상:
@@ -198,6 +207,8 @@ const helpText = `wae — 왜 안 되지?
 한계:
   - 첫 HTTP 응답까지만 확인해요. 리다이렉트를 따라가지 않고 본문도 읽지 않아요.
   - 403이나 시간 초과만으로 회사 차단이나 통신사 장애를 판단하지 않아요.
+  - 응답의 Proxy-Status 헤더가 http_request_denied를 명시할 때만 프록시 거부로
+    안내해요. 그 프록시가 회사 것이라는 보장은 없어요.
   - 브라우저 전용 프록시(PAC), 로그인, 확장 프로그램 설정과 결과가 다를 수 있어요.
 
 종료 코드:

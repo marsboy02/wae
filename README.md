@@ -1,6 +1,6 @@
 # wae
 
-**왜 안 되지?** — 인터넷이나 특정 사이트가 열리지 않을 때, 한 번의 실행으로 어디까지 연결됐고 다음에 무엇을 확인할지 알려 주는 Go CLI입니다. (v0.1)
+**왜 안 되지?** — 인터넷이나 특정 사이트가 열리지 않을 때, 한 번의 실행으로 어디까지 연결됐고 다음에 무엇을 확인할지 알려 주는 Go CLI입니다. (v0.2)
 
 ## 설치와 실행
 
@@ -9,6 +9,7 @@ go build -o wae .     # 또는: go install github.com/marsboy02/wae@latest
 ./wae                 # 기준 사이트 4곳 검사
 ./wae github.com      # 기준 사이트와 대상 도메인 비교
 ./wae --verbose github.com   # 호스트별 결과와 소요 시간 추가
+./wae --json github.com      # 결과를 JSON 한 건으로 출력 (스크립트·Coding Agent용)
 ./wae --help
 ```
 
@@ -18,6 +19,42 @@ github.com에서 접근 거부 응답을 받았어요.
 HTTP 403 · 기준 사이트 4/4 응답 · 거부 주체 확인 불가
 계정 권한을 확인하고, 회사망이라면 발생 시각과 응답 코드를 사내 IT에 전달하세요.
 ```
+
+## 프록시 거부 보고 (Proxy-Status)
+
+응답에 [RFC 9209](https://www.rfc-editor.org/rfc/rfc9209.html) `Proxy-Status` 헤더가 있고, 형식이 올바르며, `error=http_request_denied`를 명시한 경우에만 "중간 프록시가 정책 또는 설정에 따른 거부를 보고했어요"(`PROXY_DENIED`)라고 안내합니다.
+
+| 관측 | 결과 |
+|---|---|
+| 비성공 응답 + 명시적 `http_request_denied` | `PROXY_DENIED` — 조직의 접근 정책 확인 권장 |
+| 407 | `PROXY_AUTH` — 프록시 인증 확인 |
+| 403만 관측 | `ACCESS_DENIED` — 거부 주체 미상 |
+| 헤더 없음·형식 오류·성공 응답과 충돌 | 신호 무시, 기존 판정 유지 |
+
+보고한 프록시가 회사 것이라는 보장은 없습니다. 프록시 이름과 `details` 값은 출력하지 않습니다.
+
+## JSON 출력
+
+`--json`은 stdout에 JSON 객체 하나만 씁니다. `--verbose`는 무시되고, 사용법 오류는 지금처럼 stderr 텍스트와 종료 코드 2입니다.
+
+```json
+{
+  "schema_version": 1,
+  "tool": "wae/0.2",
+  "target": "github.com",
+  "observations": [
+    {"host": "www.naver.com", "group": "domestic", "target": false,
+     "status": 200, "failure": null, "elapsed_ms": 24, "proxy_denied": false}
+  ],
+  "diagnosis": {"id": "ACCESS_DENIED", "exit_code": 1, "message": "github.com에서 접근 거부 응답을 받았어요."},
+  "evidence": "HTTP 403 · 기준 사이트 4/4 응답 · 거부 주체 확인 불가",
+  "next_action": "계정 권한을 확인하고, 회사망이라면 발생 시각과 응답 코드를 사내 IT에 전달하세요."
+}
+```
+
+- `group`: `domestic`, `global`, `target`(기준 사이트가 아닌 대상)
+- `status`와 `failure`는 둘 중 하나만 값이 있고 나머지는 `null`
+- `diagnosis.id`는 기계용 식별자, `message`·`evidence`·`next_action`은 사람용 한국어 문장
 
 ## 네트워크 요청 대상
 

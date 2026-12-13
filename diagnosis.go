@@ -5,6 +5,7 @@ type Verdict string
 
 const (
 	ProxyAuth              Verdict = "PROXY_AUTH"
+	ProxyDenied            Verdict = "PROXY_DENIED"
 	AccessDenied           Verdict = "ACCESS_DENIED"
 	ServiceError           Verdict = "SERVICE_ERROR"
 	HTTPOther              Verdict = "HTTP_OTHER"
@@ -60,6 +61,9 @@ func decide(t *Observation, b, c, all []Observation) Verdict {
 		switch {
 		case t.Status == 407:
 			return ProxyAuth
+		case t.ProxyDenied:
+			// 상태 코드보다 명시적인 프록시 거부 보고를 우선한다.
+			return ProxyDenied
 		case t.Status == 403:
 			return AccessDenied
 		case t.Status >= 500 && t.Status < 600:
