@@ -63,6 +63,12 @@ func TestRenderMessages(t *testing.T) {
 			want: []string{"제한 시간 안에 응답을 받지 못했어요", "대상 연결 시간 초과"},
 		},
 		{
+			// D08과 판정(TARGET_FAILURE)은 같지만 오류 종류에 따라 안내가 달라진다.
+			name: "D14 대상 TLS 오류",
+			obs:  scenario([4]string{"200", "200", "200", "200"}, "TLS"),
+			want: []string{"보안 연결을 확인하지 못했어요", "대상 TLS·인증서 오류", "날짜와 시각"},
+		},
+		{
 			name: "D11 모두 403",
 			obs:  scenario([4]string{"403", "403", "403", "403"}, ""),
 			want: []string{"모두 접근을 거부했어요", "국내 2/2 · 글로벌 2/2", "성공 0/4", "공통 원인 확인 불가"},
