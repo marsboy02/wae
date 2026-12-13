@@ -13,7 +13,7 @@ import (
 )
 
 // version은 User-Agent와 JSON 출력에 쓴다.
-const version = "0.2"
+const version = "0.3"
 
 const userAgent = "wae/" + version
 
@@ -125,24 +125,35 @@ func newClient(rt http.RoundTripper) *http.Client {
 
 // httpsProbe는 https://<host>/ 에 GET을 한 번 보내는 Probe를 만든다.
 func httpsProbe(client *http.Client) Probe {
+	get := urlProbe(client)
 	return func(ctx context.Context, host string) Observation {
+		obs := get(ctx, "https://"+host+"/")
+		obs.Host = host
+		return obs
+	}
+}
+
+// urlProbe는 주어진 URL에 GET을 한 번 보내는 함수를 만든다.
+// httpsProbe와 TUI의 HTTP 점검(예: http://…/generate_204)이 함께 쓴다.
+func urlProbe(client *http.Client) func(ctx context.Context, rawURL string) Observation {
+	return func(ctx context.Context, rawURL string) Observation {
 		start := time.Now()
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 		if err != nil {
-			return Observation{Host: host, Failure: failOther, Elapsed: time.Since(start)}
+			return Observation{Failure: failOther, Elapsed: time.Since(start)}
 		}
 		req.Header.Set("User-Agent", userAgent)
 
 		resp, err := client.Do(req)
 		elapsed := time.Since(start) // 응답 헤더를 받은 시점(또는 실패 시점)까지
 		if err != nil {
-			return Observation{Host: host, Failure: classifyError(err), Elapsed: elapsed}
+			return Observation{Failure: classifyError(err), Elapsed: elapsed}
 		}
 		// 본문은 읽지 않고 닫기만 한다.
 		resp.Body.Close()
 
-		obs := Observation{Host: host, Status: resp.StatusCode, Elapsed: elapsed}
+		obs := Observation{Status: resp.StatusCode, Elapsed: elapsed}
 		// 성공 응답과 함께 온 거부 보고는 서로 충돌하므로 믿지 않는다.
 		obs.ProxyDenied = !obs.Succeeded() && proxyDenied(resp.Header)
 		return obs

@@ -1,17 +1,28 @@
 # wae
 
-**왜 안 되지?** — 인터넷이나 특정 사이트가 열리지 않을 때, 한 번의 실행으로 어디까지 연결됐고 다음에 무엇을 확인할지 알려 주는 Go CLI입니다. (v0.2)
+**왜 안 되지?** — 인터넷이나 특정 사이트가 열리지 않을 때, 한 번의 실행으로 어디까지 연결됐고 다음에 무엇을 확인할지 알려 주는 Go CLI입니다. (v0.3)
 
 ## 설치와 실행
 
+Go 1.24 이상이 필요합니다.
+
 ```sh
-go build -o wae .     # 또는: go install github.com/marsboy02/wae@latest
-./wae                 # 기준 사이트 4곳 검사
-./wae github.com      # 기준 사이트와 대상 도메인 비교
-./wae --verbose github.com   # 호스트별 결과와 소요 시간 추가
-./wae --json github.com      # 결과를 JSON 한 건으로 출력 (스크립트·Coding Agent용)
-./wae --help
+go install github.com/marsboy02/wae@latest   # ~/go/bin/wae 에 설치
+# wae를 찾지 못하면: export PATH="$HOME/go/bin:$PATH"
 ```
+
+```sh
+wae                          # 기준 사이트 4곳 검사
+wae github.com               # 기준 사이트와 대상 도메인 비교
+wae --verbose github.com     # 호스트별 결과와 소요 시간 추가
+wae --json github.com        # 결과를 JSON 한 건으로 출력 (스크립트·Coding Agent용)
+wae --report github.com      # 사내 IT·고객센터에 붙여 넣을 문의용 문구 추가
+wae tui                      # 실시간 점검 화면 (SSH·TCP·DNS·클라우드)
+wae tui bastion.corp:22      # 내 서버를 추가해 실시간 점검
+wae --help                   # 사용법 (wae tui --help도 있음)
+```
+
+저장소에서 바로 실행하려면 `go run . tui`처럼 쓰면 됩니다.
 
 ```text
 $ wae github.com
@@ -33,6 +44,91 @@ HTTP 403 · 기준 사이트 4/4 응답 · 거부 주체 확인 불가
 
 보고한 프록시가 회사 것이라는 보장은 없습니다. 프록시 이름과 `details` 값은 출력하지 않습니다.
 
+## 실시간 점검 화면 (`wae tui`)
+
+k9s처럼 터미널 전체를 쓰는 화면에서 웹 사이트와 개발용 연결(SSH·TCP 포트)을 함께 점검하고, 30초마다 다시 확인합니다.
+
+```sh
+wae tui                                  # 기본 대상만
+wae tui bastion.corp:22 db.corp:5432     # 사내 서버 추가 (host:port)
+wae tui 10.0.0.5:22 example.com          # IP 주소, HTTPS 대상도 가능
+```
+
+```text
+wae — 왜 안 되지?   마지막 점검 14:32:12 · 자동 새로고침 30초마다 · 11/11 완료
+────────────────────────────────────────────────────────────────────
+인터페이스  en0 192.168.0.10
+게이트웨이  192.168.0.1   VPN 보이지 않음
+DNS 서버    168.126.63.1
+프록시      환경 변수 없음 (브라우저·시스템 설정은 읽지 않음)
+────────────────────────────────────────────────────────────────────
+판정        기준 사이트 4곳에 모두 연결됐어요.
+다음 행동   특정 서버는 wae tui host:port 형식으로 추가해 점검하세요.
+! 22번 포트 SSH는 안 되지만 443 포트 우회 경로는 돼요. 네트워크가 22번을 막았을 수 있어요.
+────────────────────────────────────────────────────────────────────
+    그룹   대상                 점검  DNS     연결    결과            최근
+  ● 국내   www.naver.com        HTTPS 6 ms    203 ms  HTTP 200        •••
+  ● 개발   github.com           HTTPS 38 ms   225 ms  HTTP 200        •••
+› ✕ 개발   github.com:22        SSH   1 ms    4000 ms TIMEOUT         •••
+  ● 개발   ssh.github.com:443   SSH   81 ms   42 ms   SSH 응답        •••
+  ✕ 사용자 db.corp:5432         TCP   실패    -       DNS             •••
+────────────────────────────────────────────────────────────────────
+github.com:22  SSH · GitHub SSH (git clone git@github.com:…)
+DNS         20.200.245.247 외 1개 · 1 ms
+연결        TCP 연결 실패 TIMEOUT · 4000 ms · 프록시 없이 직접 연결
+안내        응답이 없어요. 방화벽이 연결을 막거나 VPN이 필요한 주소일 수 있어요.
+```
+
+| 점검 | 하는 일 |
+|---|---|
+| HTTPS | `https://<host>/` 첫 응답. 환경 변수 프록시를 따름 |
+| TCP (`host:port`) | 포트 연결만 시도. 프록시 없이 직접 연결 |
+| SSH (`host:22`) | TCP 연결 후 서버 배너(`SSH-2.0-…`)까지 확인. 인증하지 않고 아무것도 보내지 않음 |
+| DNS | 모든 대상의 이름 해석 결과와 시간 |
+| 내 네트워크 | 인터페이스 IPv4, 기본 게이트웨이, `/etc/resolv.conf` DNS 서버, 프록시 환경 변수(인증 정보 제거), VPN으로 보이는 인터페이스 |
+
+키: `j/k`·`↑/↓` 이동, `g/G` 맨 위·아래, `tab`·`shift+tab` 그룹 전환, `r` 다시 점검, `a` 자동 새로고침 켜기·끄기, `?` 도움말, `q` 종료. 창 높이에 맞춰 표가 스크롤됩니다.
+
+| 그룹 | 기본 대상 |
+|---|---|
+| 국내·글로벌 | 기준 사이트 4곳 (기존 CLI와 같음) |
+| 네트워크 | `http://connectivitycheck.gstatic.com/generate_204`(204가 아니면 Wi-Fi 로그인 페이지 의심), `1.1.1.1:53`·`8.8.8.8:53`(외부 DNS 서버 직접 연결) |
+| Git | GitHub(HTTPS·API·SSH 22·SSH 443 우회), GitLab(SSH 22·`altssh.gitlab.com:443`), Bitbucket(SSH 22·`altssh.bitbucket.org:443`) |
+| 패키지 | Go 모듈 프록시, npm, PyPI, Maven Central, Docker Hub, GHCR |
+| 클라우드 | AWS STS, AWS SSM(서울), GCP Compute, Azure Resource Manager, Cloudflare API |
+| AI | Anthropic API, OpenAI API |
+
+API 서버(클라우드·AI·Docker Hub·GitHub API, 직접 추가한 `*.amazonaws.com`·`*.googleapis.com`·`*.azure.com`)는 인증 없이 요청하면 4xx가 정상이라 HTTP 응답만 오면 연결 성공으로 봅니다. 다른 리전은 `wae tui ssm.us-east-1.amazonaws.com`처럼 추가하세요.
+
+여러 줄을 함께 봐야 알 수 있는 단서도 보여 줍니다.
+- Wi-Fi 로그인 페이지(캡티브 포털)가 HTTP를 가로채는 것 같을 때
+- SSH 22번은 실패하고 443 우회 경로는 될 때 (`~/.ssh/config` 설정 안내)
+- SSH 22번은 실패하고 AWS SSM은 될 때 (Session Manager 안내)
+- 외부 DNS 서버(53번) 직접 연결이 모두 막혔을 때
+- 프록시 환경 변수가 있어 HTTPS와 TCP·SSH 결과가 다를 수 있을 때
+- 직접 추가한 사내 주소의 이름을 찾지 못하고 VPN도 보이지 않을 때
+
+자동 새로고침은 30초마다 약 28곳에 요청을 한 번씩 보냅니다. 필요 없으면 `a`로 끄세요.
+
+## 문의용 문구 (`--report`)
+
+결과 아래에 복사해 전달할 수 있는 기록을 덧붙입니다. `--verbose`와 함께 쓰면 요약, 상세 표, 문의용 문구 순서입니다. `--json`에서는 무시됩니다.
+
+```text
+[연결 문의용 기록] 아래 내용을 복사해 전달하세요.
+발생 시각: 2026-12-13 14:32:05 KST (+09:00)
+요약: github.com에서 접근 거부 응답을 받았어요. (ACCESS_DENIED)
+대상: github.com — HTTP 403
+기준 사이트: 4곳 중 4곳 응답, 4곳 연결 성공
+  - 국내 www.naver.com: HTTP 200
+  - 국내 www.daum.net: HTTP 200
+  - 글로벌 www.google.com: HTTP 200
+  - 글로벌 www.cloudflare.com: HTTP 200
+확인 범위: 터미널에서 각 사이트의 첫 HTTP 응답까지만 확인했어요 (wae 0.3). 브라우저 결과와 다를 수 있고, 거부 주체나 장애 구간은 확인하지 못했어요.
+```
+
+담는 정보는 로컬 발생 시각, 호스트명, HTTP 상태 또는 오류 종류, 기준 사이트 결과뿐입니다. 응답 본문, 프록시 이름·details, 원시 오류, IP 주소는 넣지 않습니다. wae는 이 문구를 어디에도 보내지 않으며 공유는 사용자가 직접 합니다.
+
 ## JSON 출력
 
 `--json`은 stdout에 JSON 객체 하나만 씁니다. `--verbose`는 무시되고, 사용법 오류는 지금처럼 stderr 텍스트와 종료 코드 2입니다.
@@ -40,7 +136,7 @@ HTTP 403 · 기준 사이트 4/4 응답 · 거부 주체 확인 불가
 ```json
 {
   "schema_version": 1,
-  "tool": "wae/0.2",
+  "tool": "wae/0.3",
   "target": "github.com",
   "observations": [
     {"host": "www.naver.com", "group": "domestic", "target": false,
@@ -92,4 +188,4 @@ go test -race ./...
 go vet ./...
 ```
 
-기획 문서는 [docs/](docs/README.md)에 있습니다.
+기획·설계 문서는 [docs/](docs/README.md)에 있습니다. 판정 규칙은 [03](docs/03-diagnosis.md), CLI 계약은 [02](docs/02-cli.md), TUI는 [08](docs/08-tui.md)을 보세요.
