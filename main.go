@@ -49,19 +49,32 @@ func run(args []string, stdout, stderr io.Writer, probe Probe) int {
 	ctx, cancel := context.WithTimeout(context.Background(), totalTimeout)
 	defer cancel()
 
+	startedAt := time.Now() // 문의용 문구의 발생 시각
 	results := checkAll(ctx, buildPlan(opts.target), probe, requestTimeout)
 	d := diagnose(results)
 
-	if opts.json {
-		err = renderJSON(stdout, d)
-	} else {
-		err = render(stdout, d, opts.verbose)
-	}
-	if err != nil {
+	if err := output(stdout, d, opts, startedAt); err != nil {
 		fmt.Fprintln(stderr, "wae: 결과를 출력하지 못했어요.")
 		return exitUsage
 	}
 	return d.ExitCode()
+}
+
+// output은 옵션에 맞는 형식으로 진단 결과를 출력한다.
+func output(w io.Writer, d Diagnosis, opts options, startedAt time.Time) error {
+	if opts.json {
+		return renderJSON(w, d) // JSON은 한 건만 내보내므로 --verbose, --report는 무시한다
+	}
+	if err := render(w, d, opts.verbose); err != nil {
+		return err
+	}
+	if !opts.report {
+		return nil
+	}
+	if _, err := io.WriteString(w, "\n"); err != nil {
+		return err
+	}
+	return renderReport(w, d, startedAt)
 }
 
 // options는 명령줄에서 읽은 설정이다.
@@ -69,6 +82,7 @@ type options struct {
 	help    bool
 	verbose bool
 	json    bool   // 사람용 문장 대신 JSON 한 건을 출력한다
+	report  bool   // 결과 아래에 문의용 문구를 덧붙인다
 	target  string // 정규화된 대상 도메인. 없으면 빈 문자열
 }
 
@@ -89,6 +103,8 @@ func parseArgs(args []string) (options, error) {
 			opts.verbose = true // 반복해도 한 번으로 취급한다
 		case a == "--json":
 			opts.json = true
+		case a == "--report":
+			opts.report = true
 		case strings.HasPrefix(a, "-"):
 			return options{}, fmt.Errorf("지원하지 않는 옵션이에요: %s", a)
 		default:
@@ -189,7 +205,8 @@ const helpText = `wae — 왜 안 되지?
   wae                  기준 사이트 4곳을 검사해요
   wae github.com       기준 사이트와 대상 도메인을 비교해요
   wae --verbose [도메인] 호스트별 결과와 소요 시간을 함께 보여 줘요
-  wae --json [도메인]  결과를 JSON 한 건으로 출력해요 (--verbose는 무시)
+  wae --json [도메인]  결과를 JSON 한 건으로 출력해요 (--verbose, --report는 무시)
+  wae --report [도메인] 사내 IT나 고객센터에 붙여 넣을 문의용 문구를 덧붙여요
   wae --help           이 도움말을 보여 줘요 (네트워크 요청 없음)
 
 요청 대상:
@@ -203,6 +220,7 @@ const helpText = `wae — 왜 안 되지?
   위 사이트들과 시스템 DNS, 환경 변수로 설정된 프록시에 연결 정보가 보일 수 있어요.
   wae는 결과를 따로 수집하거나 저장하지 않아요.
   화면에 대상 도메인이 나오니 공유하기 전에 확인하세요.
+  --report 문구에는 발생 시각, 호스트, HTTP 상태, 기준 사이트 결과만 들어가요.
 
 한계:
   - 첫 HTTP 응답까지만 확인해요. 리다이렉트를 따라가지 않고 본문도 읽지 않아요.

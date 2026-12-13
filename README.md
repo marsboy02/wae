@@ -10,6 +10,7 @@ go build -o wae .     # 또는: go install github.com/marsboy02/wae@latest
 ./wae github.com      # 기준 사이트와 대상 도메인 비교
 ./wae --verbose github.com   # 호스트별 결과와 소요 시간 추가
 ./wae --json github.com      # 결과를 JSON 한 건으로 출력 (스크립트·Coding Agent용)
+./wae --report github.com    # 사내 IT·고객센터에 붙여 넣을 문의용 문구 추가
 ./wae --help
 ```
 
@@ -32,6 +33,25 @@ HTTP 403 · 기준 사이트 4/4 응답 · 거부 주체 확인 불가
 | 헤더 없음·형식 오류·성공 응답과 충돌 | 신호 무시, 기존 판정 유지 |
 
 보고한 프록시가 회사 것이라는 보장은 없습니다. 프록시 이름과 `details` 값은 출력하지 않습니다.
+
+## 문의용 문구 (`--report`)
+
+결과 아래에 복사해 전달할 수 있는 기록을 덧붙입니다. `--verbose`와 함께 쓰면 요약, 상세 표, 문의용 문구 순서입니다. `--json`에서는 무시됩니다.
+
+```text
+[연결 문의용 기록] 아래 내용을 복사해 전달하세요.
+발생 시각: 2026-12-13 14:32:05 KST (+09:00)
+요약: github.com에서 접근 거부 응답을 받았어요. (ACCESS_DENIED)
+대상: github.com — HTTP 403
+기준 사이트: 4곳 중 4곳 응답, 4곳 연결 성공
+  - 국내 www.naver.com: HTTP 200
+  - 국내 www.daum.net: HTTP 200
+  - 글로벌 www.google.com: HTTP 200
+  - 글로벌 www.cloudflare.com: HTTP 200
+확인 범위: 터미널에서 wae 0.2로 각 사이트의 첫 HTTP 응답까지만 확인했어요. 브라우저 결과와 다를 수 있고, 거부 주체나 장애 구간은 확인하지 못했어요.
+```
+
+담는 정보는 로컬 발생 시각, 호스트명, HTTP 상태 또는 오류 종류, 기준 사이트 결과뿐입니다. 응답 본문, 프록시 이름·details, 원시 오류, IP 주소는 넣지 않습니다. wae는 이 문구를 어디에도 보내지 않으며 공유는 사용자가 직접 합니다.
 
 ## JSON 출력
 
