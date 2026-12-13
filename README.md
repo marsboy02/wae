@@ -77,9 +77,28 @@ DNS         20.200.245.247 외 1개 · 1 ms
 | DNS | 모든 대상의 이름 해석 결과와 시간 |
 | 내 네트워크 | 인터페이스 IPv4, 기본 게이트웨이, `/etc/resolv.conf` DNS 서버, 프록시 환경 변수(인증 정보 제거), VPN으로 보이는 인터페이스 |
 
-키: `j/k`·`↑/↓` 이동, `r` 다시 점검, `a` 자동 새로고침 켜기·끄기, `?` 도움말, `q` 종료.
-기본 대상은 기준 사이트 4곳, `github.com`(HTTPS·SSH 22·SSH 443), `gitlab.com:22`, `proxy.golang.org`, 클라우드 API(`sts.amazonaws.com`, 서울 리전 `ssm.ap-northeast-2.amazonaws.com`, `compute.googleapis.com`)입니다.
-클라우드 API(`*.amazonaws.com`, `*.googleapis.com`, `*.azure.com`)는 인증 없이 요청하면 4xx가 정상이라 HTTP 응답만 오면 연결 성공으로 봅니다. 다른 리전은 `wae tui ssm.us-east-1.amazonaws.com`처럼 추가하세요. 22번 SSH가 실패하고 SSM이 되면 Session Manager 우회 안내가 나옵니다.
+키: `j/k`·`↑/↓` 이동, `g/G` 맨 위·아래, `tab`·`shift+tab` 그룹 전환, `r` 다시 점검, `a` 자동 새로고침 켜기·끄기, `?` 도움말, `q` 종료. 창 높이에 맞춰 표가 스크롤됩니다.
+
+| 그룹 | 기본 대상 |
+|---|---|
+| 국내·글로벌 | 기준 사이트 4곳 (기존 CLI와 같음) |
+| 네트워크 | `http://connectivitycheck.gstatic.com/generate_204`(204가 아니면 Wi-Fi 로그인 페이지 의심), `1.1.1.1:53`·`8.8.8.8:53`(외부 DNS 서버 직접 연결) |
+| Git | GitHub(HTTPS·API·SSH 22·SSH 443 우회), GitLab(SSH 22·`altssh.gitlab.com:443`), Bitbucket(SSH 22·`altssh.bitbucket.org:443`) |
+| 패키지 | Go 모듈 프록시, npm, PyPI, Maven Central, Docker Hub, GHCR |
+| 클라우드 | AWS STS, AWS SSM(서울), GCP Compute, Azure Resource Manager, Cloudflare API |
+| AI | Anthropic API, OpenAI API |
+
+API 서버(클라우드·AI·Docker Hub·GitHub API, 직접 추가한 `*.amazonaws.com`·`*.googleapis.com`·`*.azure.com`)는 인증 없이 요청하면 4xx가 정상이라 HTTP 응답만 오면 연결 성공으로 봅니다. 다른 리전은 `wae tui ssm.us-east-1.amazonaws.com`처럼 추가하세요.
+
+여러 줄을 함께 봐야 알 수 있는 단서도 보여 줍니다.
+- Wi-Fi 로그인 페이지(캡티브 포털)가 HTTP를 가로채는 것 같을 때
+- SSH 22번은 실패하고 443 우회 경로는 될 때 (`~/.ssh/config` 설정 안내)
+- SSH 22번은 실패하고 AWS SSM은 될 때 (Session Manager 안내)
+- 외부 DNS 서버(53번) 직접 연결이 모두 막혔을 때
+- 프록시 환경 변수가 있어 HTTPS와 TCP·SSH 결과가 다를 수 있을 때
+- 직접 추가한 사내 주소의 이름을 찾지 못하고 VPN도 보이지 않을 때
+
+자동 새로고침은 30초마다 약 28곳에 요청을 한 번씩 보냅니다. 필요 없으면 `a`로 끄세요.
 
 ## 문의용 문구 (`--report`)
 

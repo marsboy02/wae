@@ -53,7 +53,7 @@ func testChecker(t *testing.T) checker {
 			return nil, errors.New("unexpected")
 		},
 		dial: d.DialContext,
-		https: func(context.Context, string) Observation {
+		get: func(context.Context, string) Observation {
 			t.Error("https must not be called")
 			return Observation{}
 		},
@@ -144,7 +144,7 @@ func TestCheckDNSFailure(t *testing.T) {
 			dialed = true
 			return nil, errors.New("unexpected")
 		},
-		https: func(ctx context.Context, host string) Observation {
+		get: func(ctx context.Context, host string) Observation {
 			httpsCalled = true
 			return Observation{Status: 200}
 		},
@@ -166,7 +166,7 @@ func TestCheckDNSFailure(t *testing.T) {
 func TestCheckHTTPS(t *testing.T) {
 	c := checker{
 		lookup: func(context.Context, string) ([]string, error) { return []string{"192.0.2.1", "192.0.2.2"}, nil },
-		https: func(ctx context.Context, host string) Observation {
+		get: func(ctx context.Context, host string) Observation {
 			return Observation{Status: 403, ProxyDenied: true, Elapsed: 30 * time.Millisecond}
 		},
 	}
@@ -175,7 +175,7 @@ func TestCheckHTTPS(t *testing.T) {
 		t.Errorf("result = %+v", r)
 	}
 
-	c.https = func(context.Context, string) Observation { return Observation{Failure: failTLS} }
+	c.get = func(context.Context, string) Observation { return Observation{Failure: failTLS} }
 	r = checkWithTimeout(c, Endpoint{Host: "example.com", Port: "443", Kind: kindHTTPS}, time.Second)
 	if r.Failure != failTLS || r.Stage != stageHTTPS || r.State() != stateFail {
 		t.Errorf("result = %+v", r)

@@ -27,7 +27,7 @@ func noInfo(context.Context) netInfo { return netInfo{} }
 func fakeChecker() checker {
 	return checker{
 		lookup: func(context.Context, string) ([]string, error) { return []string{"192.0.2.1"}, nil },
-		https:  func(context.Context, string) Observation { return Observation{Status: 200} },
+		get:    func(context.Context, string) Observation { return Observation{Status: 200} },
 	}
 }
 
@@ -224,7 +224,7 @@ func TestCloudAPIAnyStatusIsOK(t *testing.T) {
 
 	c := checker{
 		lookup: func(context.Context, string) ([]string, error) { return []string{"192.0.2.1"}, nil },
-		https:  func(context.Context, string) Observation { return Observation{Status: 400} },
+		get:    func(context.Context, string) Observation { return Observation{Status: 400} },
 	}
 	r := c.check(context.Background(), ep)
 	if r.State() != stateOK {
@@ -324,5 +324,115 @@ func TestIsTerminalFalseForFile(t *testing.T) {
 	defer f.Close()
 	if isTerminal(f) {
 		t.Error("regular file reported as terminal")
+	}
+}
+
+func TestHTTPCheckExpectStatus(t *testing.T) {
+	var gotURL string
+	c := checker{
+		lookup: func(context.Context, string) ([]string, error) { return []string{"192.0.2.1"}, nil },
+		get: func(ctx context.Context, rawURL string) Observation {
+			gotURL = rawURL
+			return Observation{Status: 302} // 캡티브 포털이 로그인 페이지로 돌려보낸 상황
+		},
+	}
+	ep := Endpoint{Host: "connectivitycheck.gstatic.com", Port: "80", Kind: kindHTTP, Path: "/generate_204", Expect: 204}
+
+	r := c.check(context.Background(), ep)
+	if gotURL != "http://connectivitycheck.gstatic.com/generate_204" {
+		t.Errorf("url = %q", gotURL)
+	}
+	if r.State() != stateWarn {
+		t.Errorf("302 instead of 204: state = %v, want warn", r.State())
+	}
+	if g := guideFor(ep, r); !strings.Contains(g, "캡티브 포털") {
+		t.Errorf("guide = %q", g)
+	}
+
+	c.get = func(context.Context, string) Observation { return Observation{Status: 204} }
+	if r := c.check(context.Background(), ep); r.State() != stateOK {
+		t.Errorf("204: state = %v, want OK", r.State())
+	}
+}
+
+func TestHintCaptivePortalAndDNS53(t *testing.T) {
+	m := allOK(t, newModel(defaultEndpoints(), fakeChecker(), noInfo))
+	m = done(t, m, indexOf(t, m, "connectivitycheck.gstatic.com/generate_204", kindHTTP), CheckResult{Status: 200, Expect: 204})
+	for _, label := range []string{"1.1.1.1:53", "8.8.8.8:53"} {
+		m = done(t, m, indexOf(t, m, label, kindTCP), CheckResult{Failure: failTimeout, Stage: stageConnect})
+	}
+
+	_, _, hints := m.verdict()
+	joined := strings.Join(hints, "\n")
+	for _, want := range []string{"캡티브 포털", "외부 DNS 서버(53번)"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("hints missing %q:\n%s", want, joined)
+		}
+	}
+
+	// DNS 서버 하나라도 되면 53번 안내는 하지 않는다.
+	m = done(t, m, indexOf(t, m, "8.8.8.8:53", kindTCP), CheckResult{})
+	_, _, hints = m.verdict()
+	if strings.Contains(strings.Join(hints, "\n"), "53번") {
+		t.Errorf("one DNS server OK but hint shown: %v", hints)
+	}
+}
+
+func TestGroupFilter(t *testing.T) {
+	m := newModel(defaultEndpoints(), fakeChecker(), noInfo)
+	groups := m.groups()
+	if groups[0] != groupDomestic || groups[1] != groupGlobal {
+		t.Fatalf("groups = %v", groups)
+	}
+
+	m.cursor = 3
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	if m.filter != groupDomestic || m.cursor != 0 || len(m.visible()) != 2 {
+		t.Errorf("tab: filter=%q cursor=%d visible=%d", m.filter, m.cursor, len(m.visible()))
+	}
+
+	// 마지막 그룹에서 tab을 누르면 전체로 돌아온다. shift+tab은 반대 방향이다.
+	for range groups {
+		m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyTab})
+	}
+	if m.filter != "" {
+		t.Errorf("wrap around: filter = %q, want all", m.filter)
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyShiftTab})
+	if m.filter != groups[len(groups)-1] {
+		t.Errorf("shift+tab: filter = %q, want %q", m.filter, groups[len(groups)-1])
+	}
+
+	// 필터 안에서 커서는 보이는 줄 끝을 넘지 않고, 상세는 보이는 줄을 따른다.
+	m.filter = groupAI
+	for range 10 {
+		m, _ = update(t, m, key("j"))
+	}
+	r, _ := m.selected()
+	if m.cursor != len(m.visible())-1 || r.ep.Group != groupAI {
+		t.Errorf("cursor=%d selected=%+v", m.cursor, r.ep)
+	}
+}
+
+func TestTableScrollsToFitHeight(t *testing.T) {
+	m := newModel(defaultEndpoints(), fakeChecker(), noInfo)
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	m, _ = update(t, m, key("G")) // 맨 아래로
+	v := m.View()
+	if lines := strings.Count(v, "\n") + 1; lines > 30 {
+		t.Errorf("view has %d lines, want <= 30", lines)
+	}
+	last := m.rows[len(m.rows)-1].ep.Label()
+	if !strings.Contains(v, last) || strings.Contains(v, "www.naver.com ") {
+		t.Errorf("bottom of list should be visible and top scrolled away")
+	}
+	if !strings.Contains(v, "개 더 있어요") {
+		t.Error("missing scroll indicator")
+	}
+
+	m, _ = update(t, m, key("g"))
+	if v := m.View(); !strings.Contains(v, "www.naver.com") {
+		t.Error("g should scroll back to top")
 	}
 }

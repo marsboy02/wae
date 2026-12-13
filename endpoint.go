@@ -15,6 +15,7 @@ const (
 	kindHTTPS checkKind = iota // https://<host>/ 에 GET (기존 CLI와 같은 검사)
 	kindTCP                    // host:port 에 TCP 연결만 시도
 	kindSSH                    // TCP 연결 후 SSH 서버 배너(SSH-2.0-...)까지 확인
+	kindHTTP                   // http://<host><Path> 에 GET. 암호화하지 않으므로 Wi-Fi 로그인 페이지 감지에 쓴다
 )
 
 func (k checkKind) String() string {
@@ -23,6 +24,8 @@ func (k checkKind) String() string {
 		return "HTTPS"
 	case kindSSH:
 		return "SSH"
+	case kindHTTP:
+		return "HTTP"
 	default:
 		return "TCP"
 	}
@@ -39,41 +42,98 @@ type Endpoint struct {
 	// AnyStatus가 true면 HTTP 응답을 받기만 해도 연결 성공으로 본다.
 	// 클라우드 API는 인증 없이 루트를 요청하면 400·404를 돌려주는 게 정상이기 때문이다.
 	AnyStatus bool
+
+	// kindHTTP 전용: 요청 경로와 기대하는 상태 코드. Expect가 0이면 2xx·3xx를 성공으로 본다.
+	Path   string
+	Expect int
 }
 
 // Address는 net.Dial에 넘길 "host:port"다. IPv6는 대괄호로 감싼다.
 func (e Endpoint) Address() string { return net.JoinHostPort(e.Host, e.Port) }
 
-// Label은 표에 보여 줄 이름이다. HTTPS는 호스트만, 나머지는 포트까지 쓴다.
+// Label은 표에 보여 줄 이름이다. HTTPS는 호스트만, HTTP는 경로까지, 나머지는 포트까지 쓴다.
 func (e Endpoint) Label() string {
-	if e.Kind == kindHTTPS {
+	switch e.Kind {
+	case kindHTTPS:
 		return e.Host
+	case kindHTTP:
+		return e.Host + e.Path
+	default:
+		return e.Address()
 	}
-	return e.Address()
+}
+
+// URL은 HTTP·HTTPS 점검에 쓸 주소다.
+func (e Endpoint) URL() string {
+	if e.Kind == kindHTTP {
+		return "http://" + e.Host + e.Path
+	}
+	return "https://" + e.Host + "/"
 }
 
 const (
-	groupDev   = "개발"
+	groupNet   = "네트워크"
+	groupGit   = "Git"
+	groupPkg   = "패키지"
 	groupCloud = "클라우드"
+	groupAI    = "AI"
 	groupUser  = "사용자"
 )
 
-// defaultEndpoints는 TUI의 기본 점검 목록이다.
+// defaultEndpoints는 TUI의 기본 점검 목록이다. 순서가 곧 화면 순서다.
 // 웹 기준 사이트 4곳은 기존 CLI의 baseline과 같고, 개발 작업에 자주 쓰는 대상을 더했다.
 func defaultEndpoints() []Endpoint {
-	eps := make([]Endpoint, 0, len(baseline)+5)
+	https := func(group, host, note string) Endpoint {
+		return Endpoint{Group: group, Host: host, Port: "443", Kind: kindHTTPS, Note: note}
+	}
+	api := func(group, host, note string) Endpoint {
+		e := https(group, host, note)
+		e.AnyStatus = true
+		return e
+	}
+	tcp := func(group, host, port string, kind checkKind, note string) Endpoint {
+		return Endpoint{Group: group, Host: host, Port: port, Kind: kind, Note: note}
+	}
+
+	eps := make([]Endpoint, 0, 32)
 	for _, b := range baseline {
-		eps = append(eps, Endpoint{Group: b.Group, Host: b.Host, Port: "443", Kind: kindHTTPS, Note: "기준 사이트"})
+		eps = append(eps, https(b.Group, b.Host, "기준 사이트"))
 	}
 	return append(eps,
-		Endpoint{Group: groupDev, Host: "github.com", Port: "443", Kind: kindHTTPS, Note: "GitHub 웹·HTTPS git"},
-		Endpoint{Group: groupDev, Host: "github.com", Port: "22", Kind: kindSSH, Note: "GitHub SSH (git clone git@github.com:…)"},
-		Endpoint{Group: groupDev, Host: "ssh.github.com", Port: "443", Kind: kindSSH, Note: "GitHub SSH의 443 포트 우회 경로"},
-		Endpoint{Group: groupDev, Host: "gitlab.com", Port: "22", Kind: kindSSH, Note: "GitLab SSH"},
-		Endpoint{Group: groupDev, Host: "proxy.golang.org", Port: "443", Kind: kindHTTPS, Note: "Go 모듈 프록시"},
-		Endpoint{Group: groupCloud, Host: "sts.amazonaws.com", Port: "443", Kind: kindHTTPS, AnyStatus: true, Note: "AWS API (aws CLI·SDK 인증)"},
-		Endpoint{Group: groupCloud, Host: "ssm.ap-northeast-2.amazonaws.com", Port: "443", Kind: kindHTTPS, AnyStatus: true, Note: "AWS Session Manager, 서울 리전 (22번 없이 443으로 EC2 접속)"},
-		Endpoint{Group: groupCloud, Host: "compute.googleapis.com", Port: "443", Kind: kindHTTPS, AnyStatus: true, Note: "GCP API (gcloud)"},
+		// 네트워크 자체: Wi-Fi 로그인 페이지, 외부 DNS 서버 직접 연결
+		Endpoint{Group: groupNet, Host: "connectivitycheck.gstatic.com", Port: "80", Kind: kindHTTP, Path: "/generate_204", Expect: 204,
+			Note: "인터넷 연결 확인 주소. 204가 아니면 Wi-Fi 로그인 페이지가 가로채는 중일 수 있음"},
+		tcp(groupNet, "1.1.1.1", "53", kindTCP, "Cloudflare DNS 서버로 직접 연결 (TCP 53)"),
+		tcp(groupNet, "8.8.8.8", "53", kindTCP, "Google DNS 서버로 직접 연결 (TCP 53)"),
+
+		// Git 호스팅: HTTPS, SSH 22, 22번이 막혔을 때 쓰는 SSH 443 우회 경로
+		https(groupGit, "github.com", "GitHub 웹·HTTPS git"),
+		api(groupGit, "api.github.com", "GitHub API (gh CLI, Actions 도구)"),
+		tcp(groupGit, "github.com", "22", kindSSH, "GitHub SSH (git clone git@github.com:…)"),
+		tcp(groupGit, "ssh.github.com", "443", kindSSH, "GitHub SSH의 443 포트 우회 경로"),
+		tcp(groupGit, "gitlab.com", "22", kindSSH, "GitLab SSH"),
+		tcp(groupGit, "altssh.gitlab.com", "443", kindSSH, "GitLab SSH의 443 포트 우회 경로"),
+		tcp(groupGit, "bitbucket.org", "22", kindSSH, "Bitbucket SSH"),
+		tcp(groupGit, "altssh.bitbucket.org", "443", kindSSH, "Bitbucket SSH의 443 포트 우회 경로"),
+
+		// 패키지 저장소
+		https(groupPkg, "proxy.golang.org", "Go 모듈 프록시"),
+		https(groupPkg, "registry.npmjs.org", "npm 레지스트리"),
+		https(groupPkg, "pypi.org", "Python 패키지 (pip)"),
+		https(groupPkg, "repo1.maven.org", "Maven Central (Java·Kotlin)"),
+		api(groupPkg, "registry-1.docker.io", "Docker Hub 이미지 레지스트리"),
+		https(groupPkg, "ghcr.io", "GitHub 컨테이너 레지스트리"),
+
+		// 클라우드 API (인증 없이 요청하면 4xx가 정상)
+		api(groupCloud, "sts.amazonaws.com", "AWS API (aws CLI·SDK 인증)"),
+		api(groupCloud, "ssm.ap-northeast-2.amazonaws.com", "AWS Session Manager, 서울 리전 (22번 없이 443으로 EC2 접속)"),
+		api(groupCloud, "compute.googleapis.com", "GCP API (gcloud)"),
+		api(groupCloud, "management.azure.com", "Azure Resource Manager (az CLI)"),
+		api(groupCloud, "api.cloudflare.com", "Cloudflare API"),
+
+		// AI API
+		api(groupAI, "api.anthropic.com", "Anthropic API (Claude)"),
+		api(groupAI, "api.openai.com", "OpenAI API"),
 	)
 }
 

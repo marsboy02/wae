@@ -31,6 +31,7 @@ type CheckResult struct {
 	Banner      string // SSH 서버가 보낸 첫 줄 (예: SSH-2.0-babeld-…)
 
 	AnyStatus bool // Endpoint.AnyStatus를 옮겨 둔 값. State가 참고한다
+	Expect    int  // Endpoint.Expect를 옮겨 둔 값. 0이 아니면 이 상태 코드만 성공
 
 	Failure string        // 실패 종류. 성공이면 빈 문자열
 	Stage   string        // 실패한 단계
@@ -52,6 +53,11 @@ func (r CheckResult) State() rowState {
 	switch {
 	case r.Failure != "":
 		return stateFail
+	case r.Expect != 0:
+		if r.Status == r.Expect {
+			return stateOK
+		}
+		return stateWarn
 	case r.Status != 0 && !r.AnyStatus && (r.Status < 200 || r.Status >= 400):
 		return stateWarn
 	default:
@@ -64,7 +70,7 @@ func (r CheckResult) State() rowState {
 type checker struct {
 	lookup func(ctx context.Context, host string) ([]string, error)
 	dial   func(ctx context.Context, network, addr string) (net.Conn, error)
-	https  Probe
+	get    func(ctx context.Context, rawURL string) Observation // HTTP·HTTPS 공용
 }
 
 func newChecker() checker {
@@ -72,13 +78,13 @@ func newChecker() checker {
 	return checker{
 		lookup: net.DefaultResolver.LookupHost,
 		dial:   d.DialContext,
-		https:  httpsProbe(newClient(nil)),
+		get:    urlProbe(newClient(nil)),
 	}
 }
 
 // check는 DNS → (HTTPS | TCP 연결 → SSH 배너) 순서로 대상을 점검한다.
 func (c checker) check(ctx context.Context, e Endpoint) CheckResult {
-	r := CheckResult{AnyStatus: e.AnyStatus}
+	r := CheckResult{AnyStatus: e.AnyStatus, Expect: e.Expect}
 
 	// 1단계: DNS. IP를 직접 입력했으면 건너뛴다.
 	if net.ParseIP(e.Host) != nil {
@@ -89,9 +95,9 @@ func (c checker) check(ctx context.Context, e Endpoint) CheckResult {
 		r.DNSTime = time.Since(start)
 		if err != nil {
 			r.DNSErr = classifyError(err)
-			// HTTPS는 프록시가 대신 이름을 찾을 수 있으므로 계속 진행한다.
+			// HTTP·HTTPS는 프록시가 대신 이름을 찾을 수 있으므로 계속 진행한다.
 			// TCP·SSH는 직접 연결하므로 이름을 모르면 더 진행할 수 없다.
-			if e.Kind != kindHTTPS {
+			if !e.isWeb() {
 				r.Failure, r.Stage = r.DNSErr, stageDNS
 				return r
 			}
@@ -100,8 +106,8 @@ func (c checker) check(ctx context.Context, e Endpoint) CheckResult {
 	}
 
 	// 2단계: 종류별 점검
-	if e.Kind == kindHTTPS {
-		obs := c.https(ctx, e.Host)
+	if e.isWeb() {
+		obs := c.get(ctx, e.URL())
 		r.Status, r.ProxyDenied, r.Elapsed = obs.Status, obs.ProxyDenied, obs.Elapsed
 		if obs.Failure != "" {
 			r.Failure, r.Stage = obs.Failure, stageHTTPS
@@ -175,3 +181,6 @@ func truncate(s string, n int) string {
 	}
 	return string(runes[:n]) + "…"
 }
+
+// isWeb은 HTTP 요청으로 점검하는 대상인지 알려 준다.
+func (e Endpoint) isWeb() bool { return e.Kind == kindHTTPS || e.Kind == kindHTTP }

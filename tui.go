@@ -47,6 +47,8 @@ type model struct {
 	hasInfo  bool
 	showHelp bool
 	width    int
+	height   int
+	filter   string // 보고 있는 그룹. 빈 문자열이면 전체
 
 	checker  checker
 	loadInfo func(context.Context) netInfo
@@ -121,7 +123,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleKey(msg)
 
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
+		m.width, m.height = msg.Width, msg.Height
 
 	case checkDoneMsg:
 		if msg.round != m.round || msg.index >= len(m.rows) {
@@ -160,9 +162,17 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.cursor--
 		}
 	case "down", "j":
-		if m.cursor < len(m.rows)-1 {
+		if m.cursor < len(m.visible())-1 {
 			m.cursor++
 		}
+	case "g", "home":
+		m.cursor = 0
+	case "G", "end":
+		m.cursor = max(len(m.visible())-1, 0)
+	case "tab":
+		m.filter, m.cursor = m.nextGroup(+1), 0
+	case "shift+tab":
+		m.filter, m.cursor = m.nextGroup(-1), 0
 	case "r":
 		return m.startRound()
 	case "a":
@@ -171,6 +181,52 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showHelp = !m.showHelp
 	}
 	return m, nil
+}
+
+// groups는 표에 나오는 그룹을 처음 나온 순서대로 돌려준다.
+func (m model) groups() []string {
+	var gs []string
+	seen := make(map[string]bool)
+	for _, r := range m.rows {
+		if !seen[r.ep.Group] {
+			seen[r.ep.Group] = true
+			gs = append(gs, r.ep.Group)
+		}
+	}
+	return gs
+}
+
+// nextGroup은 tab으로 넘길 다음(또는 이전) 필터를 고른다. 순서: 전체 → 그룹1 → … → 전체.
+func (m model) nextGroup(step int) string {
+	options := append([]string{""}, m.groups()...)
+	cur := 0
+	for i, g := range options {
+		if g == m.filter {
+			cur = i
+		}
+	}
+	n := len(options)
+	return options[((cur+step)%n+n)%n] // 음수 나머지를 피하는 관용구
+}
+
+// visible은 현재 필터에 맞는 줄의 인덱스 목록이다. cursor는 이 목록의 위치를 가리킨다.
+func (m model) visible() []int {
+	idx := make([]int, 0, len(m.rows))
+	for i, r := range m.rows {
+		if m.filter == "" || r.ep.Group == m.filter {
+			idx = append(idx, i)
+		}
+	}
+	return idx
+}
+
+// selected는 커서가 가리키는 줄을 돌려준다. 보이는 줄이 없으면 false.
+func (m model) selected() (row, bool) {
+	vis := m.visible()
+	if len(vis) == 0 || m.cursor >= len(vis) {
+		return row{}, false
+	}
+	return m.rows[vis[m.cursor]], true
 }
 
 // ── View ─────────────────────────────────────────────────────────────
@@ -196,15 +252,21 @@ func (m model) View() string {
 	if m.showHelp {
 		return tuiKeyHelp
 	}
-	sections := []string{
-		m.viewHeader(),
-		m.viewNetInfo(),
-		m.viewVerdict(),
-		m.viewTable(),
-		m.viewDetail(),
-		styleDim.Render("j/k·↑/↓ 이동  r 새로고침  a 자동 새로고침  ? 도움말  q 종료"),
+	top := []string{m.viewHeader(), m.viewNetInfo(), m.viewVerdict()}
+	bottom := []string{m.viewDetail(), styleDim.Render("j/k 이동  tab 그룹 전환  r 새로고침  a 자동 새로고침  ? 도움말  q 종료")}
+
+	// 표 위아래 섹션이 쓰는 줄 수를 빼고 남은 높이만큼만 표의 줄을 보여 준다.
+	// 창 크기를 아직 모르면(height 0) 모든 줄을 보여 준다.
+	maxRows := len(m.rows)
+	if m.height > 0 {
+		used := lipgloss.Height(strings.Join(top, "\n")) + lipgloss.Height(strings.Join(bottom, "\n")) +
+			len(top) + len(bottom) + 3 // 구분선과 표 머리글, 스크롤 안내 줄
+		maxRows = max(m.height-used, 3)
 	}
-	return strings.Join(sections, "\n"+m.rule()+"\n") + "\n"
+
+	sections := append(top, m.viewTable(maxRows))
+	sections = append(sections, bottom...)
+	return strings.Join(sections, "\n"+m.rule()+"\n")
 }
 
 func (m model) rule() string {
@@ -224,8 +286,13 @@ func (m model) viewHeader() string {
 	if !m.lastRun.IsZero() {
 		last = m.lastRun.Format("15:04:05")
 	}
+	view := "전체"
+	if m.filter != "" {
+		view = m.filter
+	}
 	return styleTitle.Render("wae — 왜 안 되지?") +
-		styleDim.Render(fmt.Sprintf("   마지막 점검 %s · 자동 새로고침 %s · %d/%d 완료", last, auto, m.doneCount(), len(m.rows)))
+		styleDim.Render(fmt.Sprintf("   마지막 점검 %s · 자동 새로고침 %s · %d/%d 완료 · 보기: ", last, auto, m.doneCount(), len(m.rows))) +
+		styleHeader.Render(view)
 }
 
 func (m model) doneCount() int {
@@ -313,7 +380,8 @@ func verdictState(d Diagnosis) rowState {
 // 원인을 단정하지 않고 "~일 수 있어요"로 표현한다.
 func (m model) hints() []string {
 	var hints []string
-	var ssh22Fail, ssh443OK, ssmOK, directFail, httpsOK, nameViaProxy, userDNSFail bool
+	var ssh22Fail, ssh443OK, ssmOK, directFail, httpsOK, nameViaProxy, userDNSFail, captive bool
+	dns53Total, dns53Fail := 0, 0
 	for _, r := range m.rows {
 		if !r.hasValue {
 			continue
@@ -326,8 +394,17 @@ func (m model) hints() []string {
 		case ep.Kind == kindSSH && ep.Port == "443" && !failed:
 			ssh443OK = true
 		}
-		if ep.Kind != kindHTTPS && failed {
+		if !ep.isWeb() && failed {
 			directFail = true
+		}
+		if ep.Kind == kindHTTP && ep.Expect != 0 && res.Status != 0 && res.Status != ep.Expect {
+			captive = true
+		}
+		if ep.Kind == kindTCP && ep.Port == "53" {
+			dns53Total++
+			if failed {
+				dns53Fail++
+			}
 		}
 		if strings.HasPrefix(ep.Host, "ssm.") && strings.HasSuffix(ep.Host, ".amazonaws.com") && !failed {
 			ssmOK = true
@@ -343,9 +420,15 @@ func (m model) hints() []string {
 		}
 	}
 
+	if captive {
+		hints = append(hints, "인터넷 연결 확인 주소의 응답이 바뀌어 있어요. Wi-Fi 로그인 페이지(캡티브 포털)를 먼저 통과해야 다른 결과도 믿을 수 있어요.")
+	}
 	if ssh22Fail && ssh443OK {
 		hints = append(hints, "22번 포트 SSH는 안 되지만 443 포트 우회 경로는 돼요. 네트워크가 22번을 막았을 수 있어요. "+
-			"~/.ssh/config에 Host github.com / Hostname ssh.github.com / Port 443을 넣는 방법이 있어요.")
+			"~/.ssh/config에서 Hostname을 ssh.github.com·altssh.gitlab.com·altssh.bitbucket.org로, Port를 443으로 바꾸는 방법이 있어요.")
+	}
+	if dns53Total > 0 && dns53Fail == dns53Total && httpsOK {
+		hints = append(hints, "외부 DNS 서버(53번)로 직접 연결이 안 돼요. 이 네트워크가 지정한 DNS만 허용할 수 있어요. 직접 DNS 서버를 설정했다면 확인하세요.")
 	}
 	if ssh22Fail && ssmOK {
 		hints = append(hints, "AWS EC2라면 SSM Session Manager로 22번 포트 없이 443(HTTPS)으로 접속할 수 있어요 (인스턴스에 SSM 에이전트와 IAM 역할 필요).")
@@ -371,7 +454,7 @@ const (
 	colResult = 16
 )
 
-func (m model) viewTable() string {
+func (m model) viewTable(maxRows int) string {
 	labelWidth := 6
 	for _, r := range m.rows {
 		labelWidth = max(labelWidth, lipgloss.Width(r.ep.Label()))
@@ -382,13 +465,23 @@ func (m model) viewTable() string {
 		cell("DNS", colDNS) + cell("연결", colTime) + cell("결과", colResult) + "최근"
 	lines := []string{styleHeader.Render(header)}
 
-	for i, r := range m.rows {
+	// 커서가 가운데쯤 오도록 보여 줄 구간 [start, end)를 고른다.
+	vis := m.visible()
+	start, end := 0, len(vis)
+	if len(vis) > maxRows {
+		start = min(max(m.cursor-maxRows/2, 0), len(vis)-maxRows)
+		end = start + maxRows
+	}
+
+	for pos := start; pos < end; pos++ {
+		i := vis[pos]
+		r := m.rows[i]
 		state := statePending
 		if r.hasValue {
 			state = r.result.State()
 		}
 		mark := "  "
-		if i == m.cursor {
+		if pos == m.cursor {
 			mark = "› "
 		}
 		line := mark + stateStyles[state].Render(stateSymbol(state)) + " " +
@@ -399,11 +492,17 @@ func (m model) viewTable() string {
 			cell(timeCell(r), colTime) +
 			stateStyles[state].Render(cell(resultCell(r), colResult)) +
 			historyCell(r.history)
-		if i == m.cursor {
+		if pos == m.cursor {
 			line = styleSelected.Render(line)
 		}
 		lines = append(lines, line)
 	}
+
+	more := ""
+	if start > 0 || end < len(vis) {
+		more = fmt.Sprintf("↑ %d개 · ↓ %d개 더 있어요 (j/k로 이동)", start, len(vis)-end)
+	}
+	lines = append(lines, styleDim.Render(more))
 	return strings.Join(lines, "\n")
 }
 
@@ -477,10 +576,10 @@ func ms(d time.Duration) string { return fmt.Sprintf("%d ms", d.Milliseconds()) 
 
 // viewDetail은 선택한 줄의 단계별 결과와 안내를 보여 준다.
 func (m model) viewDetail() string {
-	if len(m.rows) == 0 {
-		return ""
+	r, ok := m.selected()
+	if !ok {
+		return styleDim.Render("이 그룹에는 대상이 없어요.")
 	}
-	r := m.rows[m.cursor]
 	ep, res := r.ep, r.result
 	lines := []string{styleHeader.Render(ep.Label()) + styleDim.Render("  "+ep.Kind.String()+" · "+ep.Note)}
 	if !r.hasValue {
@@ -501,8 +600,12 @@ func (m model) viewDetail() string {
 
 	// 2. 연결 또는 HTTPS
 	if res.Stage != stageDNS {
-		if ep.Kind == kindHTTPS {
-			lines = append(lines, styleLabel.Render("HTTPS")+resultCell(r)+styleDim.Render(" · 첫 응답까지 "+ms(res.Elapsed)+" · 환경 변수 프록시를 따름"))
+		if ep.isWeb() {
+			extra := ""
+			if ep.Expect != 0 {
+				extra = fmt.Sprintf(" · 기대 %d", ep.Expect)
+			}
+			lines = append(lines, styleLabel.Render(ep.Kind.String())+resultCell(r)+styleDim.Render(extra+" · 첫 응답까지 "+ms(res.Elapsed)+" · 환경 변수 프록시를 따름"))
 		} else {
 			conn := "TCP 연결 성공"
 			if res.Stage == stageConnect {
@@ -538,7 +641,13 @@ func addrSummary(addrs []string) string {
 
 // guideFor는 결과에 맞는 한 줄 안내를 고른다.
 func guideFor(ep Endpoint, r CheckResult) string {
-	if ep.Kind == kindHTTPS {
+	if ep.Kind == kindHTTP && ep.Expect != 0 && r.Failure == "" {
+		if r.Status == ep.Expect {
+			return fmt.Sprintf("인터넷 연결 확인 주소가 기대한 응답(%d)을 줬어요. Wi-Fi 로그인 페이지가 가로채지 않아요.", ep.Expect)
+		}
+		return fmt.Sprintf("기대한 %d 대신 HTTP %d가 왔어요. Wi-Fi 로그인 페이지(캡티브 포털)가 가로채는 중일 수 있어요. 브라우저에서 로그인 페이지를 먼저 통과하세요.", ep.Expect, r.Status)
+	}
+	if ep.isWeb() {
 		if ep.AnyStatus && r.Failure == "" {
 			return fmt.Sprintf("API 서버까지 연결돼요 (HTTP %d). 인증 없이 요청하면 4xx가 오는 게 정상이에요.", r.Status)
 		}
@@ -598,6 +707,8 @@ const tuiKeyHelp = `wae tui 키
 
   j / ↓      아래로 이동
   k / ↑      위로 이동
+  g / G      맨 위·맨 아래
+  tab        그룹 전환 (전체 → 기준 → 네트워크 → Git → …), shift+tab은 반대로
   r          지금 다시 점검
   a          자동 새로고침 켜기·끄기 (30초)
   ?          도움말 열기·닫기
@@ -620,10 +731,13 @@ const tuiUsage = `wae tui — 연결 상태를 실시간 표로 보여 줘요
   bastion.corp:22      SSH 검사 (22번 포트는 SSH 배너까지 확인)
   10.0.0.5:22          IP 주소와 점 없는 사내 호스트 이름도 가능
 
-기본 대상:
-  국내·글로벌 기준 사이트 4곳, github.com(HTTPS·SSH 22·SSH 443),
-  gitlab.com SSH, proxy.golang.org,
-  AWS(sts, 서울 리전 ssm), GCP(compute.googleapis.com)
+기본 대상 (tab으로 그룹별 보기):
+  국내·글로벌   기준 사이트 4곳
+  네트워크      Wi-Fi 로그인 페이지 감지(HTTP 204), 외부 DNS 서버 TCP 53
+  Git           GitHub·GitLab·Bitbucket의 HTTPS, SSH 22, SSH 443 우회 경로
+  패키지        Go 모듈, npm, PyPI, Maven Central, Docker Hub, GHCR
+  클라우드      AWS(sts, 서울 리전 ssm), GCP, Azure, Cloudflare API
+  AI            Anthropic, OpenAI API
 
   클라우드 API(*.amazonaws.com, *.googleapis.com, *.azure.com)는 HTTP 응답만
   오면 연결 성공으로 봐요. 다른 리전은 wae tui ssm.us-east-1.amazonaws.com처럼 추가하세요.
