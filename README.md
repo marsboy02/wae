@@ -4,15 +4,25 @@
 
 ## 설치와 실행
 
+Go 1.24 이상이 필요합니다.
+
 ```sh
-go build -o wae .     # 또는: go install github.com/marsboy02/wae@latest
-./wae                 # 기준 사이트 4곳 검사
-./wae github.com      # 기준 사이트와 대상 도메인 비교
-./wae --verbose github.com   # 호스트별 결과와 소요 시간 추가
-./wae --json github.com      # 결과를 JSON 한 건으로 출력 (스크립트·Coding Agent용)
-./wae --report github.com    # 사내 IT·고객센터에 붙여 넣을 문의용 문구 추가
-./wae --help
+go install github.com/marsboy02/wae@latest   # ~/go/bin/wae 에 설치
+# wae를 찾지 못하면: export PATH="$HOME/go/bin:$PATH"
 ```
+
+```sh
+wae                          # 기준 사이트 4곳 검사
+wae github.com               # 기준 사이트와 대상 도메인 비교
+wae --verbose github.com     # 호스트별 결과와 소요 시간 추가
+wae --json github.com        # 결과를 JSON 한 건으로 출력 (스크립트·Coding Agent용)
+wae --report github.com      # 사내 IT·고객센터에 붙여 넣을 문의용 문구 추가
+wae tui                      # 실시간 점검 화면 (SSH·TCP·DNS·클라우드)
+wae tui bastion.corp:22      # 내 서버를 추가해 실시간 점검
+wae --help                   # 사용법 (wae tui --help도 있음)
+```
+
+저장소에서 바로 실행하려면 `go run . tui`처럼 쓰면 됩니다.
 
 ```text
 $ wae github.com
@@ -178,4 +188,4 @@ go test -race ./...
 go vet ./...
 ```
 
-기획 문서는 [docs/](docs/README.md)에 있습니다.
+기획·설계 문서는 [docs/](docs/README.md)에 있습니다. 판정 규칙은 [03](docs/03-diagnosis.md), CLI 계약은 [02](docs/02-cli.md), TUI는 [08](docs/08-tui.md)을 보세요.
