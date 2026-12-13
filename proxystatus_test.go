@@ -173,3 +173,42 @@ func TestRunProxyDeniedDoesNotLeakProxyDetails(t *testing.T) {
 		}
 	}
 }
+
+// TestRunProxyStatusAcceptance는 05-acceptance.md의 D17~D21을 run부터 끝까지 검증한다.
+// 대상(github.com)만 가짜 전송 계층으로 응답하고, 기준 사이트는 모두 200이다.
+func TestRunProxyStatusAcceptance(t *testing.T) {
+	const denied = `gw; error=http_request_denied`
+	tests := []struct {
+		id          string
+		status      int
+		proxyStatus string
+		want        Verdict
+		wantExit    int
+	}{
+		{"D17", 403, denied, ProxyDenied, exitIssue},
+		{"D18", 503, denied, ProxyDenied, exitIssue},
+		{"D19", 407, denied, ProxyAuth, exitIssue},
+		{"D20", 200, denied, Reachable, exitOK},
+		{"D21", 403, `gw; error=`, AccessDenied, exitIssue},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			target := httpsProbe(newClient(statusRT(tt.status, tt.proxyStatus)))
+			probe := func(ctx context.Context, host string) Observation {
+				if host == "github.com" {
+					return target(ctx, host)
+				}
+				return Observation{Status: 200}
+			}
+
+			code, out, _ := runWith(probe, "--json", "github.com")
+			v := decodeOne(t, out)
+			if id := v["diagnosis"].(map[string]any)["id"]; id != string(tt.want) {
+				t.Errorf("verdict = %v, want %s", id, tt.want)
+			}
+			if code != tt.wantExit {
+				t.Errorf("exit = %d, want %d", code, tt.wantExit)
+			}
+		})
+	}
+}
