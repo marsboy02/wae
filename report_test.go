@@ -28,7 +28,7 @@ func TestRenderReport(t *testing.T) {
   - 국내 www.daum.net: HTTP 302
   - 글로벌 www.google.com: TIMEOUT
   - 글로벌 www.cloudflare.com: HTTP 200
-확인 범위: 터미널에서 wae ` + version + `로 각 사이트의 첫 HTTP 응답까지만 확인했어요. 브라우저 결과와 다를 수 있고, 거부 주체나 장애 구간은 확인하지 못했어요.
+확인 범위: 터미널에서 각 사이트의 첫 HTTP 응답까지만 확인했어요 (wae ` + version + `). 브라우저 결과와 다를 수 있고, 거부 주체나 장애 구간은 확인하지 못했어요.
 `
 	if got := buf.String(); got != want {
 		t.Errorf("report mismatch\n--- got ---\n%s\n--- want ---\n%s", got, want)

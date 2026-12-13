@@ -13,7 +13,7 @@ import (
 )
 
 // version은 User-Agent와 JSON 출력에 쓴다.
-const version = "0.2"
+const version = "0.3"
 
 const userAgent = "wae/" + version
 

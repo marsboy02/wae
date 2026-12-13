@@ -29,6 +29,10 @@ const (
 )
 
 func main() {
+	// "wae tui"는 별도 하위 명령이다. 나머지 인자는 TUI가 해석한다.
+	if len(os.Args) > 1 && os.Args[1] == "tui" {
+		os.Exit(runTUI(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	probe := httpsProbe(newClient(nil))
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, probe))
 }
@@ -208,6 +212,8 @@ const helpText = `wae — 왜 안 되지?
   wae --json [도메인]  결과를 JSON 한 건으로 출력해요 (--verbose, --report는 무시)
   wae --report [도메인] 사내 IT나 고객센터에 붙여 넣을 문의용 문구를 덧붙여요
   wae --help           이 도움말을 보여 줘요 (네트워크 요청 없음)
+  wae tui [대상...]    실시간 점검 화면 (SSH·TCP 포트, DNS, 내 네트워크 정보)
+                       자세한 내용은 wae tui --help
 
 요청 대상:
   국내    www.naver.com, www.daum.net

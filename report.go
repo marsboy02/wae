@@ -37,7 +37,7 @@ func renderReport(w io.Writer, d Diagnosis, at time.Time) error {
 		fmt.Fprintf(&b, "  - %s %s: %s\n", o.Group, o.Host, reportStatus(o))
 	}
 
-	fmt.Fprintf(&b, "확인 범위: 터미널에서 wae %s로 각 사이트의 첫 HTTP 응답까지만 확인했어요. "+
+	fmt.Fprintf(&b, "확인 범위: 터미널에서 각 사이트의 첫 HTTP 응답까지만 확인했어요 (wae %s). "+
 		"브라우저 결과와 다를 수 있고, 거부 주체나 장애 구간은 확인하지 못했어요.\n", version)
 
 	_, err := io.WriteString(w, b.String())
