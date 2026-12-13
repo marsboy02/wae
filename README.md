@@ -78,7 +78,8 @@ DNS         20.200.245.247 외 1개 · 1 ms
 | 내 네트워크 | 인터페이스 IPv4, 기본 게이트웨이, `/etc/resolv.conf` DNS 서버, 프록시 환경 변수(인증 정보 제거), VPN으로 보이는 인터페이스 |
 
 키: `j/k`·`↑/↓` 이동, `r` 다시 점검, `a` 자동 새로고침 켜기·끄기, `?` 도움말, `q` 종료.
-기본 대상은 기준 사이트 4곳, `github.com`(HTTPS·SSH 22·SSH 443), `gitlab.com:22`, `proxy.golang.org`입니다.
+기본 대상은 기준 사이트 4곳, `github.com`(HTTPS·SSH 22·SSH 443), `gitlab.com:22`, `proxy.golang.org`, 클라우드 API(`sts.amazonaws.com`, 서울 리전 `ssm.ap-northeast-2.amazonaws.com`, `compute.googleapis.com`)입니다.
+클라우드 API(`*.amazonaws.com`, `*.googleapis.com`, `*.azure.com`)는 인증 없이 요청하면 4xx가 정상이라 HTTP 응답만 오면 연결 성공으로 봅니다. 다른 리전은 `wae tui ssm.us-east-1.amazonaws.com`처럼 추가하세요. 22번 SSH가 실패하고 SSM이 되면 Session Manager 우회 안내가 나옵니다.
 
 ## 문의용 문구 (`--report`)
 

@@ -35,6 +35,10 @@ type Endpoint struct {
 	Port  string
 	Kind  checkKind
 	Note  string // 상세 패널에 보여 줄 짧은 설명
+
+	// AnyStatus가 true면 HTTP 응답을 받기만 해도 연결 성공으로 본다.
+	// 클라우드 API는 인증 없이 루트를 요청하면 400·404를 돌려주는 게 정상이기 때문이다.
+	AnyStatus bool
 }
 
 // Address는 net.Dial에 넘길 "host:port"다. IPv6는 대괄호로 감싼다.
@@ -48,8 +52,11 @@ func (e Endpoint) Label() string {
 	return e.Address()
 }
 
-const groupDev = "개발"
-const groupUser = "사용자"
+const (
+	groupDev   = "개발"
+	groupCloud = "클라우드"
+	groupUser  = "사용자"
+)
 
 // defaultEndpoints는 TUI의 기본 점검 목록이다.
 // 웹 기준 사이트 4곳은 기존 CLI의 baseline과 같고, 개발 작업에 자주 쓰는 대상을 더했다.
@@ -64,7 +71,21 @@ func defaultEndpoints() []Endpoint {
 		Endpoint{Group: groupDev, Host: "ssh.github.com", Port: "443", Kind: kindSSH, Note: "GitHub SSH의 443 포트 우회 경로"},
 		Endpoint{Group: groupDev, Host: "gitlab.com", Port: "22", Kind: kindSSH, Note: "GitLab SSH"},
 		Endpoint{Group: groupDev, Host: "proxy.golang.org", Port: "443", Kind: kindHTTPS, Note: "Go 모듈 프록시"},
+		Endpoint{Group: groupCloud, Host: "sts.amazonaws.com", Port: "443", Kind: kindHTTPS, AnyStatus: true, Note: "AWS API (aws CLI·SDK 인증)"},
+		Endpoint{Group: groupCloud, Host: "ssm.ap-northeast-2.amazonaws.com", Port: "443", Kind: kindHTTPS, AnyStatus: true, Note: "AWS Session Manager, 서울 리전 (22번 없이 443으로 EC2 접속)"},
+		Endpoint{Group: groupCloud, Host: "compute.googleapis.com", Port: "443", Kind: kindHTTPS, AnyStatus: true, Note: "GCP API (gcloud)"},
 	)
+}
+
+// isCloudAPI는 클라우드 API 주소인지 이름으로 판단한다. 직접 추가한 다른 리전의
+// API(예: ssm.us-east-1.amazonaws.com)도 HTTP 응답만 오면 성공으로 보기 위해 쓴다.
+func isCloudAPI(host string) bool {
+	for _, suffix := range []string{".amazonaws.com", ".googleapis.com", ".azure.com"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseEndpoint는 명령줄 인자 하나를 점검 대상으로 바꾼다.
@@ -89,7 +110,11 @@ func parseEndpoint(raw string) (Endpoint, error) {
 		if err != nil {
 			return Endpoint{}, fmt.Errorf("%q: %w", raw, err)
 		}
-		return Endpoint{Group: groupUser, Host: host, Port: "443", Kind: kindHTTPS, Note: "직접 추가한 HTTPS 대상"}, nil
+		ep := Endpoint{Group: groupUser, Host: host, Port: "443", Kind: kindHTTPS, Note: "직접 추가한 HTTPS 대상"}
+		if isCloudAPI(host) {
+			ep.AnyStatus, ep.Note = true, "직접 추가한 클라우드 API"
+		}
+		return ep, nil
 	}
 
 	host, port, err := net.SplitHostPort(s)

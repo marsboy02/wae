@@ -30,6 +30,8 @@ type CheckResult struct {
 	ProxyDenied bool   // HTTPS 응답에 명시적 프록시 거부 보고가 있었는지
 	Banner      string // SSH 서버가 보낸 첫 줄 (예: SSH-2.0-babeld-…)
 
+	AnyStatus bool // Endpoint.AnyStatus를 옮겨 둔 값. State가 참고한다
+
 	Failure string        // 실패 종류. 성공이면 빈 문자열
 	Stage   string        // 실패한 단계
 	Elapsed time.Duration // DNS 이후 연결(또는 HTTPS 첫 응답)까지 걸린 시간
@@ -50,7 +52,7 @@ func (r CheckResult) State() rowState {
 	switch {
 	case r.Failure != "":
 		return stateFail
-	case r.Status != 0 && (r.Status < 200 || r.Status >= 400):
+	case r.Status != 0 && !r.AnyStatus && (r.Status < 200 || r.Status >= 400):
 		return stateWarn
 	default:
 		return stateOK
@@ -76,7 +78,7 @@ func newChecker() checker {
 
 // check는 DNS → (HTTPS | TCP 연결 → SSH 배너) 순서로 대상을 점검한다.
 func (c checker) check(ctx context.Context, e Endpoint) CheckResult {
-	var r CheckResult
+	r := CheckResult{AnyStatus: e.AnyStatus}
 
 	// 1단계: DNS. IP를 직접 입력했으면 건너뛴다.
 	if net.ParseIP(e.Host) != nil {

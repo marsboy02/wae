@@ -313,7 +313,7 @@ func verdictState(d Diagnosis) rowState {
 // 원인을 단정하지 않고 "~일 수 있어요"로 표현한다.
 func (m model) hints() []string {
 	var hints []string
-	var ssh22Fail, ssh443OK, directFail, httpsOK, nameViaProxy, userDNSFail bool
+	var ssh22Fail, ssh443OK, ssmOK, directFail, httpsOK, nameViaProxy, userDNSFail bool
 	for _, r := range m.rows {
 		if !r.hasValue {
 			continue
@@ -328,6 +328,9 @@ func (m model) hints() []string {
 		}
 		if ep.Kind != kindHTTPS && failed {
 			directFail = true
+		}
+		if strings.HasPrefix(ep.Host, "ssm.") && strings.HasSuffix(ep.Host, ".amazonaws.com") && !failed {
+			ssmOK = true
 		}
 		if ep.Kind == kindHTTPS && !failed {
 			httpsOK = true
@@ -344,6 +347,9 @@ func (m model) hints() []string {
 		hints = append(hints, "22번 포트 SSH는 안 되지만 443 포트 우회 경로는 돼요. 네트워크가 22번을 막았을 수 있어요. "+
 			"~/.ssh/config에 Host github.com / Hostname ssh.github.com / Port 443을 넣는 방법이 있어요.")
 	}
+	if ssh22Fail && ssmOK {
+		hints = append(hints, "AWS EC2라면 SSM Session Manager로 22번 포트 없이 443(HTTPS)으로 접속할 수 있어요 (인스턴스에 SSM 에이전트와 IAM 역할 필요).")
+	}
 	if len(m.info.Proxies) > 0 && directFail && httpsOK {
 		hints = append(hints, "프록시 환경 변수가 있어요. HTTPS 점검은 프록시를 거치지만 TCP·SSH 점검은 직접 연결해서 결과가 다를 수 있어요.")
 	}
@@ -358,7 +364,7 @@ func (m model) hints() []string {
 
 // 표 열 너비. 한글은 두 칸을 차지하므로 lipgloss.Width로 화면 폭을 잰다.
 const (
-	colGroup  = 7
+	colGroup  = 9
 	colKind   = 6
 	colDNS    = 8
 	colTime   = 8
@@ -533,6 +539,9 @@ func addrSummary(addrs []string) string {
 // guideFor는 결과에 맞는 한 줄 안내를 고른다.
 func guideFor(ep Endpoint, r CheckResult) string {
 	if ep.Kind == kindHTTPS {
+		if ep.AnyStatus && r.Failure == "" {
+			return fmt.Sprintf("API 서버까지 연결돼요 (HTTP %d). 인증 없이 요청하면 4xx가 오는 게 정상이에요.", r.Status)
+		}
 		return httpsGuide(r)
 	}
 	if r.Failure == "" {
@@ -613,7 +622,11 @@ const tuiUsage = `wae tui — 연결 상태를 실시간 표로 보여 줘요
 
 기본 대상:
   국내·글로벌 기준 사이트 4곳, github.com(HTTPS·SSH 22·SSH 443),
-  gitlab.com SSH, proxy.golang.org
+  gitlab.com SSH, proxy.golang.org,
+  AWS(sts, 서울 리전 ssm), GCP(compute.googleapis.com)
+
+  클라우드 API(*.amazonaws.com, *.googleapis.com, *.azure.com)는 HTTP 응답만
+  오면 연결 성공으로 봐요. 다른 리전은 wae tui ssm.us-east-1.amazonaws.com처럼 추가하세요.
 
 알아 둘 점:
   - HTTPS는 환경 변수 프록시를 따르고, TCP·SSH는 프록시 없이 직접 연결해요.

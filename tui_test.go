@@ -201,8 +201,42 @@ func TestHintSSHPort22Blocked(t *testing.T) {
 		m = done(t, m, indexOf(t, m, label, kindSSH), CheckResult{Failure: failTimeout, Stage: stageConnect})
 	}
 	_, _, hints = m.verdict()
-	if len(hints) != 1 || !strings.Contains(hints[0], "443 포트 우회 경로는 돼요") {
+	if len(hints) != 2 || !strings.Contains(hints[0], "443 포트 우회 경로는 돼요") || !strings.Contains(hints[1], "SSM Session Manager") {
 		t.Errorf("hints = %v", hints)
+	}
+
+	// SSM이 안 되면 Session Manager 안내는 하지 않는다.
+	m = done(t, m, indexOf(t, m, "ssm.ap-northeast-2.amazonaws.com", kindHTTPS), CheckResult{Failure: failTimeout, Stage: stageHTTPS})
+	_, _, hints = m.verdict()
+	if len(hints) != 1 {
+		t.Errorf("SSM down: hints = %v", hints)
+	}
+}
+
+func TestCloudAPIAnyStatusIsOK(t *testing.T) {
+	ep, err := parseEndpoint("ssm.us-east-1.amazonaws.com")
+	if err != nil || !ep.AnyStatus {
+		t.Fatalf("ep=%+v err=%v, want AnyStatus", ep, err)
+	}
+	if ep, _ := parseEndpoint("example.com"); ep.AnyStatus {
+		t.Error("example.com should not be AnyStatus")
+	}
+
+	c := checker{
+		lookup: func(context.Context, string) ([]string, error) { return []string{"192.0.2.1"}, nil },
+		https:  func(context.Context, string) Observation { return Observation{Status: 400} },
+	}
+	r := c.check(context.Background(), ep)
+	if r.State() != stateOK {
+		t.Errorf("cloud API 400: state = %v, want OK", r.State())
+	}
+	if g := guideFor(ep, r); !strings.Contains(g, "API 서버까지 연결돼요 (HTTP 400)") {
+		t.Errorf("guide = %q", g)
+	}
+
+	r = c.check(context.Background(), Endpoint{Host: "example.com", Port: "443", Kind: kindHTTPS})
+	if r.State() != stateWarn {
+		t.Errorf("normal site 400: state = %v, want warn", r.State())
 	}
 }
 
