@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-const userAgent = "wae/0.1"
+// version은 User-Agent와 JSON 출력에 쓴다.
+const version = "0.2"
+
+const userAgent = "wae/" + version
 
 // 그룹 이름. 화면에도 그대로 쓴다.
 const (
@@ -38,6 +41,10 @@ type Observation struct {
 	Status  int    // HTTP 응답이 없으면 0
 	Failure string // HTTP 응답이 있으면 빈 문자열
 	Elapsed time.Duration
+
+	// ProxyDenied는 비성공 응답에 형식이 올바른 Proxy-Status가 있고,
+	// 중간 프록시가 http_request_denied를 명시했을 때만 true다.
+	ProxyDenied bool
 }
 
 // Responded는 HTTP 응답(상태 코드와 무관)을 받았는지 알려 준다.
@@ -135,7 +142,10 @@ func httpsProbe(client *http.Client) Probe {
 		// 본문은 읽지 않고 닫기만 한다.
 		resp.Body.Close()
 
-		return Observation{Host: host, Status: resp.StatusCode, Elapsed: elapsed}
+		obs := Observation{Host: host, Status: resp.StatusCode, Elapsed: elapsed}
+		// 성공 응답과 함께 온 거부 보고는 서로 충돌하므로 믿지 않는다.
+		obs.ProxyDenied = !obs.Succeeded() && proxyDenied(resp.Header)
+		return obs
 	}
 }
 

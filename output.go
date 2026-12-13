@@ -39,6 +39,11 @@ func summarize(d Diagnosis) (headline, evidence, action string) {
 			statusLabel(*t) + " · " + compareEvidence(d.Others),
 			"회사 프록시를 쓴다면 프록시 인증 상태를 사내 IT 담당자에게 확인하세요."
 
+	case ProxyDenied:
+		return t.Host + "에서 중간 프록시가 정책 또는 설정에 따른 거부를 보고했어요.",
+			statusLabel(*t) + " · Proxy-Status " + proxyErrorDenied + " · " + compareEvidence(d.Others),
+			"보고한 프록시가 회사 것이라는 보장은 없어요. 조직의 접근 정책을 확인하고, 발생 시각과 응답 코드를 사내 IT에 전달하세요."
+
 	case AccessDenied:
 		return t.Host + "에서 접근 거부 응답을 받았어요.",
 			statusLabel(*t) + " · " + compareEvidence(d.Others) + " · 거부 주체 확인 불가",
@@ -224,6 +229,9 @@ func writeTable(b *strings.Builder, all []Observation) {
 			padRight(group, 8), hostWidth, o.Host, statusLabel(o), o.Elapsed.Milliseconds())
 		if o.Target && o.IsBaseline() {
 			line += "  ← 대상"
+		}
+		if o.ProxyDenied {
+			line += "  (프록시 거부 보고)"
 		}
 		b.WriteString(line + "\n")
 	}
